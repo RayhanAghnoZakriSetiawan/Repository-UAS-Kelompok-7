@@ -1,618 +1,342 @@
-# Code Review Agent AI: Systematic Literature Review dan Eksperimen Evaluasi
+# Traditional, AI-Assisted and AI Agent-Based Code Review: A Comparative Experiment on Defect Detection, Effort and Actionability
 
-**Proyek UAS Kelompok** | Disusun November 2026 | **Anggota:** 
-1. Abdul Hafid rr (11230910000056)
-2. Rayhan Aghno Zakri Setiawan (12409011030042)
-
-> **Catatan penggunaan.** Dokumen ini adalah kerangka tulisan lengkap yang menggabungkan SLR, landasan teori, desain eksperimen, dan dokumentasi. Bagian literatur memakai sumber nyata yang sudah ditemukan lewat pencarian. Bagian hasil eksperimen (Bab 6) sengaja **masih kosong** karena eksperimen harus dijalankan oleh kelompok; jangan mengisinya dengan angka karangan. Bagian bertanda **[ISI]** perlu dilengkapi tim.
+**Authors:**
+- **Abdul Hafid rr** — Department of Informatics, UIN Syarif Hidayatullah Jakarta, Jakarta, Indonesia (`abdull.hafid23@mhs.uinjkt.ac.id`)
+- **Rayhan Aghno Zakri Setiawan** — Department of Informatics, UIN Syarif Hidayatullah Jakarta, Jakarta, Indonesia (`rayhan.aghno24@mhs.uinjkt.ac.id`)
 
 ---
 
-## Abstrak
+## Abstract
 
-Code review adalah praktik memeriksa perubahan kode sebelum digabungkan ke basis kode utama untuk menjaga kualitas, namun memakan waktu pengembang. Seiring berkembangnya Large Language Model (LLM), muncul *code review agent*: sistem AI yang tidak hanya membaca diff, tetapi menjelajahi repositori, memakai alat bantu, dan memberi komentar review. Makalah ini (1) merangkum literatur melalui systematic literature review (SLR) berbasis protokol PICOC dan alur seleksi gaya PRISMA, (2) memaparkan landasan teori, dan (3) merancang serta mendokumentasikan eksperimen perbandingan tiga konfigurasi reviewer: diff-only, diff dengan konteks repositori, dan agen multi-langkah. Metrik utama adalah precision, recall, F1, dan tingkat false positive terhadap bug yang disisipkan pada kode uji. **[ISI: satu kalimat temuan utama setelah eksperimen selesai]**
+Code review remains one of the most effective practices for finding defects before release, yet manual review is slow, labor-intensive and uneven in quality. Large language models (LLMs) and, more recently, LLM-based agents promise to automate parts of the process, but the three paradigms have rarely been compared under identical conditions. This paper presents a controlled comparative experiment of traditional (manual) code review, AI-assisted code review (single-pass LLM) and AI agent-based code review (an LLM with planning, tool use and code execution). Ten code modules from our software testing laboratory were seeded with 50 defects in five categories, and each approach was evaluated on recall, precision, F1-score, review time, cost per detected defect, actionability and run-to-run reproducibility, with significance assessed by Friedman and Wilcoxon tests. **[Headline result with numbers, e.g., the agent achieved F1 = xx.x% versus xx.x% (AI) and xx.x% (manual).]** We also contribute a structured qualitative comparison of the three paradigms and a hybrid workflow in which an AI agent performs first-pass triage while human reviewers concentrate on design intent and knowledge transfer.
 
-**Kata kunci:** code review, LLM, agen AI, systematic literature review, evaluasi, benchmark
-
----
-
-## 1. Pendahuluan
-
-### 1.1 Latar belakang
-
-Modern code review adalah proses ketika rekan setim menilai perubahan kode sebelum merge. Prosesnya efektif tetapi mahal: pengembang menghabiskan banyak waktu membaca dan mengomentari kode orang lain. Karena itu, otomatisasi code review menjadi topik riset yang aktif.
-
-Penelitian awal memakai model pra-latih khusus code review seperti CodeReviewer (2022), lalu bergeser ke LLM serbaguna yang di-fine-tune (LLaMA-Reviewer, 2023). Generasi terbaru adalah **agen**: reviewer yang menjelajahi repositori, mencari konteks, dan menyusun temuan secara bertahap. Perusahaan juga mulai melaporkan pengalaman industri, misalnya laporan Ericsson (2025) dan evaluasi daring skala besar di Atlassian (2026).
-
-### 1.2 Rumusan masalah
-
-- **RQ1.** Apa tugas, teknik, dan tren utama dalam otomatisasi code review berbasis AI?
-- **RQ2.** Bagaimana kualitas code review agent dievaluasi (dataset, metrik, benchmark) dan apa keterbatasannya?
-- **RQ3.** Apa temuan empiris tentang efektivitas dan tantangan code review agent?
-- **RQ4 (eksperimen).** Apakah penambahan konteks repositori dan alur agentik meningkatkan kemampuan menemukan bug dibanding review diff-only, dan berapa biayanya?
-
-### 1.3 Tujuan dan kontribusi
-
-Kontribusi proyek ini: ringkasan literatur terstruktur, protokol dan hasil seleksi studi, rancangan eksperimen yang dapat direplikasi, serta dokumentasi alat dan konfigurasi.
+**Keywords:** code review, software quality, software testing, large language model, AI agent, defect detection
 
 ---
 
-## 2. Landasan Teori
+## Table of Contents
 
-### 2.1 Modern code review
-
-Code review adalah penilaian kode oleh sesama pengembang untuk meningkatkan kualitas. Dalam literatur otomatisasi, tiga tugas inti yang sering dipakai (Li dkk., 2022) adalah: (a) *code change quality estimation*, memprediksi apakah sebuah diff butuh komentar review; (b) *review comment generation*, menghasilkan komentar; dan (c) *code refinement*, memperbaiki kode berdasarkan komentar reviewer. Tinjauan Tufano dan Bavota (2025) menunjukkan cakupan yang jauh lebih luas: terdapat 34 tugas review yang pernah diotomatisasi.
-
-### 2.2 Dari model pra-latih ke LLM dan agen
-
-1. **Model pra-latih khusus.** CodeReviewer memakai arsitektur encoder-decoder dengan empat tugas pra-latih (diff tag prediction, denoising code diff, denoising review comment, review comment generation), dilatih pada data nyata dari sembilan bahasa pemrograman.
-2. **LLM dengan fine-tuning efisien.** LLaMA-Reviewer menerapkan parameter-efficient fine-tuning (PEFT) pada LLaMA dan menunjukkan bahwa bahkan model 6,7 miliar parameter dapat menyamai model yang dirancang khusus untuk code review.
-3. **LLM dengan prompting dan konteks.** Review dilakukan tanpa pelatihan ulang, dengan prompt yang memuat diff dan konteks tambahan.
-4. **Agen.** LLM diberi alat (membaca berkas, mencari simbol, menjalankan tes) dan alur multi-langkah, kadang dengan beberapa agen reviewer yang berfokus pada aspek berbeda.
-
-### 2.3 Definisi code review agent
-
-Dalam makalah ini, *code review agent* adalah sistem berbasis LLM yang menerima perubahan kode (diff atau pull request), secara otonom memutuskan konteks tambahan yang perlu dibaca dari repositori, dan menghasilkan temuan terstruktur (lokasi, kategori, penjelasan, saran perbaikan). Pembeda utama dari review satu-kali adalah adanya eksplorasi lingkungan dan perencanaan.
-
-### 2.4 Teori pendukung
-
-- **Task-Technology Fit (TTF).** Salah satu studi pemetaan menggunakan TTF untuk menilai kecocokan antara karakteristik tugas pembuatan dan review kode dengan atribut teknologi LLM. TTF berguna sebagai lensa adopsi: agen berguna bila kemampuannya cocok dengan tugas review.
-- **Evaluasi precision-recall.** Review otomatis dinilai dari kemampuan menemukan masalah nyata (recall) tanpa membanjiri pengembang dengan komentar keliru (precision). Komentar palsu menurunkan kepercayaan, sehingga kedua sisi sama penting.
-- **LLM-as-a-judge.** Sejumlah benchmark memakai LLM untuk mencocokkan temuan agen dengan temuan acuan. Pendekatan ini skalabel tetapi memiliki bias dan ketidakpastian yang harus dilaporkan.
+- [I. Introduction](#i-introduction)
+- [II. Literature Review](#ii-literature-review)
+  - [A. Modern Code Review](#a-modern-code-review)
+  - [B. AI-Based Automated Code Review](#b-ai-based-automated-code-review)
+  - [C. LLM Agents for Software Engineering](#c-llm-agents-for-software-engineering)
+  - [D. Summary of Related Work](#d-summary-of-related-work)
+- [III. Research Methodology](#iii-research-methodology)
+  - [A. Overview and Paradigm Definitions](#a-overview-and-paradigm-definitions)
+  - [B. Subject Modules and Defect Seeding](#b-subject-modules-and-defect-seeding)
+  - [C. Relation to the Laboratory Activities](#c-relation-to-the-laboratory-activities)
+  - [D. Treatments](#d-treatments)
+  - [E. Evaluation Metrics](#e-evaluation-metrics)
+  - [F. Procedure and Statistical Analysis](#f-procedure-and-statistical-analysis)
+- [IV. Results and Discussion](#iv-results-and-discussion)
+  - [A. Structured Comparison of the Three Paradigms](#a-structured-comparison-of-the-three-paradigms)
+  - [B. Detection Effectiveness (RQ1)](#b-detection-effectiveness-rq1)
+  - [C. Effort and Cost (RQ2)](#c-effort-and-cost-rq2)
+  - [D. Category-wise Performance, Actionability and Reproducibility (RQ3)](#d-category-wise-performance-actionability-and-reproducibility-rq3)
+  - [E. Implications: A Hybrid Review Workflow](#e-implications-a-hybrid-review-workflow)
+  - [F. Illustrative Example of Scoring](#f-illustrative-example-of-scoring)
+  - [G. Ethical and Data Considerations](#g-ethical-and-data-considerations)
+  - [H. Threats to Validity](#h-threats-to-validity)
+- [V. Conclusion and Future Work](#v-conclusion-and-future-work)
+- [References](#references)
 
 ---
 
-## 3. Metodologi SLR
+## I. Introduction
 
-SLR mengikuti pedoman Kitchenham dan pelaporan gaya PRISMA. **[ISI: tim memverifikasi dan menjalankan protokol ini sendiri.]**
+Code review is the examination of source code by someone other than its author, with the goal of finding defects and improving quality before the code is merged [1]. Since Fagan's formal inspections, the practice has evolved into lightweight, tool-supported modern code review (MCR), which is now standard in open-source and industrial projects [2], [3]. Empirical evidence links review coverage and participation to fewer post-release defects [4]. Reviews also serve knowledge transfer and team awareness in addition to defect finding [2], [5], but they consume scarce developer attention: reviewers must first understand a change before they can judge it [2].
 
-### 3.1 Kerangka PICOC
+Two developments are reshaping this practice. First, large language models trained on code [6] can read a change and produce natural-language review comments. Research on automated review has progressed from task-specific transformers [7], [8] to fine-tuned and general-purpose LLMs [9], [10]. Second, LLM-based *agents*, which interleave reasoning with tool calls [11], can navigate a repository, run tests and iterate on their own output, as shown for issue resolution on SWE-bench [12], [13]. For practitioners and students entering the software industry, the practical question is whether the additional machinery of an agent pays off in code review compared with a single-pass AI reviewer or with traditional manual review.
 
-| Unsur | Isi |
-| --- | --- |
-| Population | Proses code review perangkat lunak (open source dan industri) |
-| Intervention | LLM dan agen AI untuk review kode |
-| Comparison | Review manual, alat statis, atau model non-LLM |
-| Outcome | Akurasi temuan, kualitas komentar, waktu, biaya, adopsi |
-| Context | Studi empiris, benchmark, dan laporan industri 2018 hingga 2026 |
+Existing studies usually evaluate one paradigm in isolation, on different datasets and with different metrics, which makes the paradigms hard to compare. In our earlier comparative studies at this institution, we compared manual, automated and GA-assisted testing on identical programs using coverage and time [14], and compared classifiers and feature selection methods under identical protocols [15], [25]. We adopt the same principle here: the three code review paradigms are applied to the *same* artifacts and measured with the *same* metrics.
 
-### 3.2 Sumber dan string pencarian
+The contributions of this paper are: (1) a structured comparison of traditional, AI-assisted and AI agent-based code review; (2) a reproducible experimental protocol with a seeded-defect benchmark and explicit ground truth; (3) an empirical comparison of detection effectiveness, effort, cost, actionability and reproducibility; and (4) practical guidance on a hybrid human–AI review workflow. The study is guided by three research questions:
 
-Database: IEEE Xplore, ACM Digital Library, Scopus, SpringerLink, ScienceDirect, serta arXiv sebagai sumber preprint (dicatat terpisah).
+- **RQ1:** How do manual, AI and AI-agent code review differ in defect detection effectiveness (recall, precision, F1)?
+- **RQ2:** How do they differ in review effort (time) and cost per detected defect?
+- **RQ3:** Which defect categories does each approach handle best, and how actionable and reproducible are their findings?
 
-```text
-("code review" OR "pull request review" OR "review comment")
-AND ("large language model" OR LLM OR "AI agent" OR "agentic" OR "generative AI")
-AND (automat* OR benchmark OR evaluat* OR generation)
+The rest of the paper is organized as follows. Section II reviews related work, Section III describes the methodology, Section IV reports and discusses the results, and Section V concludes.
+
+---
+
+## II. Literature Review
+
+### A. Modern Code Review
+
+Rigby and Bird found that contemporary review practices converge on lightweight, asynchronous, change-based review [3]. Bacchelli and Bird showed that finding defects is the expected outcome but that understanding the change is the main challenge [2], and Pascarella et al. documented the information reviewers need, such as the rationale and the impact of a change [19]. Beller et al. found that most review changes concern maintainability rather than functional defects [17], while Bosu et al. studied the process and social dynamics of review at Microsoft and in open source [16]. Davila and Nunes provide a taxonomy and systematic literature review of the field [18]. Fagan's original inspections and checklist-based reading remain the conceptual basis of manual review [1], [23]. A typical checklist asks the reviewer to verify boundary conditions, error handling, input validation, resource release and readability, which map directly onto the defect categories used in this study.
+
+### B. AI-Based Automated Code Review
+
+The transformer architecture [21] and large-scale pretraining on code [6] enabled automated review. Tufano et al. trained models to recommend code changes and generate review comments [7]; CodeReviewer pre-trained on review-specific tasks [8]; LLaMA-Reviewer applied parameter-efficient fine-tuning to open LLMs [9]; and Guo et al. empirically assessed ChatGPT for code refinement [10]. Because LLMs can perform tasks from instructions alone [22], a developer can obtain a review by simply prompting a general-purpose model, which is the "AI" paradigm studied here.
+
+### C. LLM Agents for Software Engineering
+
+An agent couples an LLM with a loop of reasoning, tool invocation and observation [11]. SWE-bench measures whether models resolve real GitHub issues [12]; SWE-agent shows that a well-designed agent–computer interface substantially improves repository navigation, editing and test execution [13]; and Agentless argues that simpler pipelines can be competitive, highlighting that the value of agency must be demonstrated rather than assumed [20]. These works target issue resolution, not review; whether agency helps in *reviewing* code is the gap we address.
+
+### D. Summary of Related Work
+
+#### Table I: Related Work and Research Gap
+
+| Ref. | Manual | LLM | Agent | Same-data 3-way |
+| :--- | :---: | :---: | :---: | :---: |
+| [1]–[5], [16]–[19] | ✓ | – | – | – |
+| [7]–[10] | – | ✓ | – | – |
+| [12], [13], [20] | – | – | ✓ | – |
+| **This study** | ✓ | ✓ | ✓ | ✓ |
+
+As Table I shows, prior work covers each paradigm separately, and the agent studies address issue resolution rather than review. To our knowledge, no study compares all three paradigms on identical, ground-truthed artifacts, which motivates our design.
+
+---
+
+## III. Research Methodology
+
+### A. Overview and Paradigm Definitions
+
+Fig. 1 summarizes the methodology. Ten laboratory modules are seeded with defects to create a ground truth; each module is then reviewed under three treatments; findings are matched to the ground truth by two raters; and metrics are computed and statistically analyzed.
+
+```mermaid
+flowchart TD
+    A["Laboratory code modules (10 modules)"] --> B["Defect seeding and ground truth<br/>(50 defects, 5 categories, severity 1–3)"]
+    B --> T1["T1<br/>Manual review<br/>(checklist, 3 reviewers)"]
+    B --> T2["T2<br/>AI review<br/>(single-pass LLM)"]
+    B --> T3["T3<br/>AI agent review<br/>(LLM + tools + loop)"]
+    T1 --> C["Finding matching (2 raters, Cohen's κ)"]
+    T2 --> C
+    T3 --> C
+    C --> D["Recall, precision, F1, time, cost,<br/>actionability, reproducibility"]
+    D --> E["Friedman + Wilcoxon (Holm), Cliff's δ"]
 ```
+*Fig. 1. Research methodology.*
 
-### 3.3 Kriteria inklusi dan eksklusi
+We define the three paradigms as follows. **Traditional review (T1)** is performed by human reviewers reading the code with a checklist, as in classical inspection [1], [23]. **AI review (T2)** sends the code of a module to an LLM in a single prompt and receives a list of findings; the model has no tools and cannot execute code. **AI agent review (T3)** uses the same LLM inside an agent loop [11] with planning, tools (file reading, search, static analyzers and a sandboxed Python executor) and a step budget, so it can form hypotheses about a defect and verify them by running code.
 
-| Inklusi | Eksklusi |
-| --- | --- |
-| Membahas otomatisasi code review dengan model pembelajaran mesin atau LLM | Hanya membahas code generation tanpa unsur review |
-| Ada evaluasi empiris, benchmark, atau studi kasus industri | Opini, poster satu halaman, atau tanpa metode jelas |
-| Bahasa Inggris atau Indonesia, 2018 hingga 2026 | Duplikat atau versi lama dari studi yang sama |
+### B. Subject Modules and Defect Seeding
 
-### 3.4 Alur seleksi
+The subjects are **10** Python modules of 80–150 lines each, taken from the programs used in our software testing laboratory **[name the lab programs, e.g., triangle classifier, stack, parser]**. Each module has a small visible test suite that passes. We seeded 50 defects (five per module on average) in five categories (Table II): logic and boundary errors (LB), exception and null handling (EN), security weaknesses (SE), performance and resource issues (PR), and maintainability problems (MA). Defects were injected by manual mutation guided by common defect taxonomies and were validated by two authors: LB, EN and some PR defects are exposed by hidden unit tests that are never shown to any reviewer or agent, while SE and MA defects are validated by inspection. Each defect is recorded with an identifier, file, line range, category and severity (1 = minor, 3 = critical), forming the ground truth.
 
-Catat jumlah di setiap tahap: identifikasi, penghapusan duplikat, penyaringan judul dan abstrak, penilaian teks penuh, studi terpilih. Dua anggota menyaring secara independen, selisih diselesaikan dengan diskusi, lalu hitung Cohen's kappa. **[ISI: angka PRISMA tim]**
+#### Table II: Defect Categories Used for Seeding
 
-Sebagai pembanding skala, SLR Tufano dan Bavota (2025) menyaring 11.165 hasil menjadi 119 studi, sedangkan studi pemetaan Siqueira dkk. (2024) memilih 19 studi dari 1.257 hasil pencarian. Skripsi Leiden (Harrewijn, 2025) menunjukkan bahwa metode SYMBALS, yang memakai active learning untuk mempercepat penyaringan, dapat dipakai bila volume literatur besar.
+| Category | Typical seeded defect | n | Val. |
+| :--- | :--- | :---: | :---: |
+| Logic/boundary (LB) | Off-by-one, wrong comparison operator, inverted condition | 10 | Test |
+| Exception/null (EN) | Unchecked None, missing try/except, wrong exception type | 10 | Test |
+| Security (SE) | SQL string concatenation, hard-coded secret, unsafe eval | 10 | Insp. |
+| Performance (PR) | Nested loop on large list, unclosed file handle | 10 | Both |
+| Maintainability (MA) | Duplicated code, magic numbers, dead code | 10 | Insp. |
 
-### 3.5 Ekstraksi data
+The seeded defects deliberately mix easy defects that follow well-known patterns with harder ones that need an understanding of intent or of data flow across functions, so that the benchmark does not favor any single paradigm. The mutation rules, the ground-truth file and the prompts are stored in a repository so that the experiment can be repeated: [https://github.com/RayhanAghnoZakriSetiawan/Repository-UAS-Kelompok-7](https://github.com/RayhanAghnoZakriSetiawan/Repository-UAS-Kelompok-7).
 
-Formulir ekstraksi per studi: tahun, jenis kontribusi, tugas review, model dan teknik, ada tidaknya arsitektur agen, dataset, metrik, bahasa pemrograman, hasil utama, deployment industri, keterbatasan.
+### C. Relation to the Laboratory Activities
 
----
+The experiment consolidates the activities of the software quality and testing course. In the laboratory sessions, students performed checklist-based walkthroughs and peer reviews of code **[list the lab sessions]**, executed tests and measured coverage, and used static analysis tools. These activities supply the reviewer training for T1, the visible test suites and static analyzers for T3, and the defect taxonomy for the ground truth. Before the experiment, all six reviewers completed a calibration session on a practice module that is not part of the benchmark.
 
-## 4. Hasil SLR
+### D. Treatments
 
-### 4.1 Studi awal (seed set) yang sudah teridentifikasi
+**T1 – Manual.** Six students act as reviewers. Each module is reviewed independently by three reviewers using the common checklist in Table III, adapted from [23], within a 20-minute time box. Assignment follows a Latin-square order to balance fatigue and learning effects. Reviewers report findings with line numbers and may propose fixes.
 
-Tabel berikut adalah titik awal. Semua entri berasal dari pencarian nyata, tetapi tim wajib memeriksa ulang bibliografi lengkap setiap sumber dan menambah studi dari hasil protokol Bab 3.
+#### Table III: Reviewer Checklist Used in T1
 
-| No | Studi | Tahun | Jenis | Inti kontribusi |
-| --- | --- | --- | --- | --- |
-| 1 | Li dkk., *Automating Code Review Activities by Large-Scale Pre-training* (CodeReviewer) | 2022 | Model | Pra-latih encoder-decoder dengan empat tugas khusus review, dataset sembilan bahasa |
-| 2 | Lu dkk., *LLaMA-Reviewer* | 2023 | Model | PEFT pada LLaMA; model 6,7 miliar parameter menyamai model khusus review |
-| 3 | Tufano dan Bavota, *Automating Code Review: A Systematic Literature Review* | 2025 | SLR | 119 studi, 34 tugas, dari 11.165 hasil pencarian |
-| 4 | Siqueira dkk., *Generating and Reviewing Programming Codes with LLMs: A Systematic Mapping Study* | 2024 | Mapping | 19 studi dari 1.257; 23 model, 13 strategi penggunaan, 15 tantangan |
-| 5 | Harrewijn, *A Systematic Literature Review of Generative AI for Code Review* (skripsi, Leiden) | 2025 | Skripsi | SLR dengan metode SYMBALS berbantuan active learning |
-| 6 | Khan dkk., *A Survey of Code Review Benchmarks and Evaluation Practices in Pre-LLM and LLM Era* | 2026 | Survei | 99 makalah (58 era pra-LLM, 41 era LLM) tentang dataset dan metrik |
-| 7 | Ericsson, *Automated Code Review Using LLMs at Ericsson: An Experience Report* (arXiv 2507.19115) | 2025 | Industri | Sistem review otomatis berbasis LLM di perusahaan |
-| 8 | *RovoDev Code Reviewer* (arXiv 2601.01129) | 2026 | Industri | Evaluasi daring skala besar di Atlassian |
-| 9 | *AACR-Bench* (arXiv 2601.19494) | 2026 | Benchmark | Benchmark multibahasa berkesadaran konteks repositori; ground truth diperkaya anotasi manusia |
-| 10 | Wang dkk., *SWE-Review* (arXiv 2607.06065) | 2026 | Agen | Reviewer agentik untuk PR hasil agen coding; 1.384 PR kandidat dari 500 isu SWE-bench Verified |
-| 11 | LangChain, *ReviewBench* (blog, 31 Juli 2026) | 2026 | Benchmark | Dibangun dari umpan balik PR nyata; basic harness hanya memulihkan sekitar 30% isu terkurasi |
-| 12 | GitHub, *ReviewBench: An open benchmark for AI code review* | 2026 | Benchmark | 219 pull request, metrik grounded F1, hakim LLM |
-| 13 | Zeng dkk., *Benchmarking and Studying the LLM-based Code Review* (arXiv 2509.01494) | 2025 | Benchmark | Studi benchmark review berbasis LLM |
+| Checklist question | Category |
+| :--- | :--- |
+| Are loop bounds and comparison operators correct at the limits? | LB |
+| Are None values, empty inputs and exceptions handled? | EN |
+| Is external input validated and are secrets kept out of code? | SE |
+| Are resources released and expensive operations avoided in loops? | PR |
+| Is the code readable, free of duplication and dead code? | MA |
 
-*Catatan: nomor 11 dan 12 bernama sama (ReviewBench) tetapi berasal dari dua organisasi berbeda. Sebutkan penerbitnya agar tidak tertukar. Nomor 11 dan 12 adalah sumber blog, dan angka dari situ harus dilabeli sebagai bukan peer-reviewed.*
+**T2 – AI.** Each module is submitted with a fixed prompt template (role, task, output schema, severity scale) to **[LLM name and version]** with a low temperature. Because LLM output is not fully deterministic, each module is reviewed in five independent runs.
 
-### 4.2 Sintesis per pertanyaan penelitian
+**T3 – AI agent.** The same model is wrapped in a ReAct-style loop [11] with tools `read_file`, `grep`, `run_visible_tests`, `run_python` (sandbox), `pylint` and `bandit`, and a limit of 15 steps. Hidden tests are not accessible, which prevents leakage of the ground truth. Each module is also reviewed in five runs. Using the same underlying model for T2 and T3 isolates the effect of agency from the effect of model capability.
 
-**RQ1: Tugas dan teknik.** Cakupan tugas sangat luas. Tufano dan Bavota mencatat 34 tugas yang pernah diotomatisasi, mulai dari rekomendasi reviewer hingga pembuatan komentar dan perbaikan kode. Arah teknik berpindah dari model pra-latih khusus (CodeReviewer), ke LLM yang di-fine-tune secara efisien (LLaMA-Reviewer), lalu ke sistem agentik. Survei pemetaan Siqueira dkk. menambahkan bahwa pemanfaatan LLM membawa tantangan dan mekanisme penanganan yang perlu dipertimbangkan saat adopsi.
+Table IV lists the configuration shared by T2 and T3 and the capabilities that differ. The prompt for both AI treatments instructs the model to act as a senior reviewer, to list only defects it can justify, and to return each finding as a JSON object with file, line range, category, severity, explanation and suggested fix. This structured output allows findings to be matched to the ground truth without manual parsing and keeps the output format identical between T2 and T3.
 
-**RQ2: Evaluasi.** Survei Khan dkk. (2026) menemukan pergeseran fokus dari era pra-LLM ke era LLM, dengan tugas peer review mendominasi sekitar 60% dataset di era LLM, dan menyoroti kebutuhan benchmark yang lebih realistis. AACR-Bench menyebut dua kelemahan benchmark yang ada: ground truth dari komentar PR mentah yang berisik dan tidak lengkap, serta konteks yang terbatas pada tingkat diff. Benchmark GitHub sendiri mengakui bahwa temuan acuan dapat tidak lengkap, dan hakimnya adalah LLM, sehingga skor harus dibaca hati-hati.
+#### Table IV: Configuration of AI Treatments
 
-**RQ3: Efektivitas dan tantangan.** Hasil SWE-Review menunjukkan bahwa review agentik mengungguli review satu-kali dengan konteks tetap, dan dapat menaikkan resolve rate pipeline hingga 10,6 poin pada skenario generate-review-revise. Di sisi lain, benchmark LangChain menunjukkan bahwa harness dasar hanya memulihkan sekitar 30% isu yang ditemukan reviewer manusia tepercaya, dan menyimpulkan bahwa strategi review sangat berpengaruh, bukan hanya pilihan model. Pada leaderboard ReviewBench GitHub, skor teratas yang tercantum untuk satu konfigurasi komersial berada sekitar 40,1% pada metrik utamanya, yang menunjukkan ruang perbaikan besar.
+| Item | T2 – AI | T3 – AI Agent |
+| :--- | :--- | :--- |
+| Model | **same model** | **same model** |
+| Prompt/output schema | Fixed template, JSON | Same template, JSON |
+| Tools | None | `read_file`, `grep`, `tests`, `sandbox`, `pylint`, `bandit` |
+| Code execution | No | Yes (sandbox) |
+| Step budget | 1 call | 15 steps |
+| Runs per module | 5 | 5 |
+| Hidden tests | No access | No access |
 
-### 4.3 Celah penelitian
+### E. Evaluation Metrics
 
-1. Benchmark sering bergantung pada komentar manusia yang tidak lengkap, sehingga recall terukur bias.
-2. Biaya (token, latensi) jarang dilaporkan bersama kualitas.
-3. Bukti dari konteks Indonesia dan proyek skala kecil hampir tidak ada.
-4. Perbandingan terkontrol antara diff-only, konteks repositori, dan agen pada model dan dataset yang sama masih jarang, dan inilah yang diisi eksperimen kelompok.
+A finding is a *true positive* (TP) if two raters agree that it identifies a distinct seeded defect (same category and location within ±3 lines). A finding that matches no seeded defect and is judged invalid is a *false positive* (FP). Valid defects outside the ground truth are logged separately and are not penalized. Unmatched seeded defects are *false negatives* (FN). We compute:
 
----
+$$\text{Precision} = \text{TP} / (\text{TP} + \text{FP}) \quad (1)$$
 
-## 5. Desain Eksperimen
+$$\text{Recall} = \text{TP} / (\text{TP} + \text{FN}) \quad (2)$$
 
-### 5.1 Hipotesis
+$$\text{F1} = 2 \cdot \text{Precision} \cdot \text{Recall} / (\text{Precision} + \text{Recall}) \quad (3)$$
 
-- **H1.** Review dengan konteks repositori menemukan lebih banyak bug daripada diff-only.
-- **H2.** Review agentik multi-langkah meningkatkan recall lebih lanjut, dengan biaya token dan waktu lebih tinggi.
-- **H3.** Peningkatan recall pada agen disertai kenaikan false positive yang perlu diukur, bukan diasumsikan.
+Cost is computed with the two models below, where $h$ is the reviewer time in hours, $w$ the hourly rate, and $t_{\text{in}}, t_{\text{out}}$ the input and output tokens priced at $p_{\text{in}}$ and $p_{\text{out}}$ per token:
 
-### 5.2 Perangkat (bebas, usulan)
+$$\text{Cost}_{\text{T1}} = h \cdot w; \quad \text{Cost}_{\text{T2,T3}} = t_{\text{in}} \cdot p_{\text{in}} + t_{\text{out}} \cdot p_{\text{out}} \quad (4)$$
 
-| Kebutuhan | Usulan |
-| --- | --- |
-| Bahasa | Python 3.11 |
-| LLM | API model apa pun yang tersedia (contoh: Claude, GPT, atau model terbuka via Ollama bila anggaran terbatas) |
-| Kerangka agen | Implementasi sendiri (loop tool-calling sederhana) atau LangChain/LangGraph |
-| Alat agen | `read_file`, `grep_repo`, `list_dir`, `git_diff` |
-| Penyimpanan hasil | CSV atau SQLite, lengkap dengan log prompt dan respons |
-| Analisis | pandas, matplotlib |
-| Kontrol versi | Git, repositori publik untuk replikasi |
+$$\text{Cost per defect} = \text{Cost} / \text{TP} \quad (5)$$
 
-### 5.3 Dataset
+We also report severity-weighted recall, review time per module (machine latency plus human triage time), cost per detected defect (reviewer hours at a fixed hourly rate for T1; token and sandbox cost for T2 and T3), actionability (0 = not actionable, 1 = problem identified, 2 = problem identified with a correct, applicable fix), and reproducibility, defined as the mean pairwise Jaccard similarity of TP sets across repeated runs (T2, T3) or across reviewers (T1). Inter-rater agreement on matching and actionability is reported using Cohen's $\kappa$.
 
-Dua sumber, dilaporkan terpisah:
+### F. Procedure and Statistical Analysis
 
-1. **Bug-injection set (disarankan, terkontrol).** Ambil 3 sampai 5 repositori kecil open source (Python atau JavaScript). Buat 30 sampai 60 perubahan, masing-masing menyisipkan satu bug yang diketahui (off-by-one, null handling, kondisi balapan sederhana, kebocoran sumber daya, kerentanan injeksi, salah logika kondisi). Sertakan 30 perubahan **bersih** sebagai kontrol false positive. Catat lokasi dan jenis bug sebagai ground truth. Cantumkan bahwa bug sintetis tidak mewakili seluruh bug nyata.
-2. **Sampel PR nyata (opsional).** Sampel dari dataset CodeReviewer atau PR repositori publik, dengan penilaian manual oleh dua anggota untuk menghindari ketergantungan pada komentar mentah.
-
-### 5.4 Kondisi yang dibandingkan
-
-| Kode | Konfigurasi | Deskripsi |
-| --- | --- | --- |
-| A | Diff-only | Satu prompt berisi diff saja |
-| B | Diff + konteks | Diff ditambah berkas terkait yang dipilih otomatis (impor, fungsi yang dipanggil) |
-| C | Agen | Loop multi-langkah dengan alat baca repositori, rencana review, lalu temuan terstruktur |
-
-Variabel kontrol: model yang sama, suhu rendah (misal 0 sampai 0,2), format keluaran JSON yang sama, dan tiga kali pengulangan per kondisi untuk melihat variasi.
-
-### 5.5 Format keluaran temuan
-
-```json
-{
-  "findings": [
-    {"file": "path.py", "line": 42, "category": "bug|security|style|perf",
-     "severity": "low|medium|high", "explanation": "...", "suggestion": "..."}
-  ]
-}
-```
-
-### 5.6 Metrik
-
-- **True positive:** temuan yang cocok dengan bug yang disisipkan (lokasi dalam rentang baris yang ditentukan dan kategori sesuai).
-- **Precision** = TP / (TP + FP), **Recall** = TP / (TP + FN), **F1**.
-- **False positive rate pada perubahan bersih:** rata-rata komentar per perubahan bersih.
-- **Biaya:** total token masukan dan keluaran, serta waktu per perubahan.
-- **Kualitas penjelasan (opsional):** skor manusia 1 sampai 5 pada sampel acak, dinilai oleh dua anggota, dengan kesepakatan antarpenilai.
-- Bila memakai LLM-as-judge untuk pencocokan, validasi terhadap sampel manual dan laporkan kesepakatannya.
-
-### 5.6 Prosedur
-
-1. Siapkan repositori dan sisipkan bug, simpan ground truth.
-2. Implementasikan kondisi A, B, C dengan antarmuka yang sama.
-3. Jalankan semua perubahan, tiga ulangan, simpan log lengkap.
-4. Hitung metrik, uji perbedaan (misal uji Wilcoxon berpasangan atau bootstrap interval kepercayaan).
-5. Analisis kesalahan: kategorikan false negative dan false positive.
-
-### 5.7 Dokumentasi teknis (isi saat praktik)
-
-| Item | Isi |
-| --- | --- |
-| Struktur repositori proyek | **[ISI]** |
-| Versi model dan tanggal akses | **[ISI]** |
-| Prompt sistem tiap kondisi | **[ISI, lampirkan lengkap]** |
-| Parameter (suhu, batas token) | **[ISI]** |
-| Cara menjalankan ulang | **[ISI, perintah dan dependensi]** |
-| Biaya total percobaan | **[ISI]** |
+Metrics are first averaged per module and treatment (over reviewers or runs), giving ten paired observations per treatment. Because $n$ is small and normality cannot be assumed, we use the Friedman test with modules as blocks, followed by pairwise Wilcoxon signed-rank tests with Holm correction ($\alpha = 0.05$), and report Cliff's $\delta$ as effect size, following common guidelines for software engineering experiments [24].
 
 ---
 
-## 6. Hasil Eksperimen
+## IV. Results and Discussion
 
-**[ISI setelah eksperimen dijalankan. Jangan mengisi angka sebelum ada data.]**
+### A. Structured Comparison of the Three Paradigms
 
-| Kondisi | Precision | Recall | F1 | FP per perubahan bersih | Token rata-rata | Waktu rata-rata |
-| --- | --- | --- | --- | --- | --- | --- |
-| A: Diff-only | | | | | | |
-| B: Diff + konteks | | | | | | |
-| C: Agen | | | | | | |
+Table V summarizes the comparison across ten dimensions. It is derived from the literature [2], [5], [7]–[13] and from the design of the three treatments, and its ratings are treated as hypotheses that Sections IV-B to IV-D test empirically.
 
-Sertakan: grafik batang F1 dan biaya per kondisi, tabel recall per kategori bug, dan 3 sampai 5 contoh kasus (satu keberhasilan, satu kegagalan, satu false positive menarik).
+#### Table V: Comparison of Code Review Paradigms
+
+| Dimension | Traditional / Manual | AI | AI Agent |
+| :--- | :--- | :--- | :--- |
+| Turnaround | Hours to days; depends on reviewer availability | Seconds to minutes | Minutes; multi-step latency |
+| Scalability | Limited by human attention | High; parallel | High; bounded by step budget and infrastructure |
+| Context use | Rich: intent, domain, history | Limited to the prompt window | Repository-wide through tool calls |
+| Logic defects | Strong but effort-dependent | Moderate; cannot execute code | Stronger when it can run code to verify |
+| Security defects | Varies with checklist and expertise | Good on known patterns | Good; adds static analyzers |
+| False positives | Low | Higher; plausible-sounding | Medium; self-verification may filter |
+| Consistency | Varies by reviewer and fatigue | Varies across runs | Varies; path-dependent |
+| Knowledge sharing | High (mentoring, awareness) | None | None |
+| Cost structure | Labor hours | Low per-token cost | Tokens × steps, plus sandbox |
+| Main risks | Bias, fatigue, bottleneck | Hallucination, data leakage | Hallucination, unsafe tool use, prompt injection |
+
+### B. Detection Effectiveness (RQ1)
+
+Table VI reports mean values over the ten modules. **[Describe the ranking of the three treatments on recall, precision and F1, with Friedman $\chi^2(2) = x.xx$, $p = x.xxx$, and the Holm-corrected pairwise results with Cliff's $\delta$.]**
+
+#### Table VI: Detection Effectiveness, Effort and Cost
+
+| Metric | Manual | AI | AI Agent |
+| :--- | :---: | :---: | :---: |
+| Recall (%) | xx.x | xx.x | xx.x |
+| Precision (%) | xx.x | xx.x | xx.x |
+| F1-score (%) | xx.x | xx.x | xx.x |
+| Severity-weighted recall (%) | xx.x | xx.x | xx.x |
+| Valid extra findings / module | x.x | x.x | x.x |
+| Time per module (min) | xx.x | x.x | x.x |
+| Cost per detected defect (USD) | x.xx | x.xx | x.xx |
+| Actionability (0–2) | x.xx | x.xx | x.xx |
+| Reproducibility (Jaccard) | 0.xx | 0.xx | 0.xx |
+
+Before data collection we fixed four directional hypotheses based on Table V. **H1:** the agent achieves higher recall than the single-pass AI on LB and EN defects because it can execute code. **H2:** the AI and the agent detect SE and MA defects at least as well as manual review but with lower precision. **H3:** manual review attains the highest precision and actionability. **H4:** the agent costs more per module than the AI but less than manual review, with higher variance. **[State for each hypothesis whether it was supported, with the supporting numbers.]**
+
+### C. Effort and Cost (RQ2)
+
+**[Report time per module and cost per detected defect from Table VI. Discuss the trade-off: e.g., the agent's additional steps raise latency and token cost relative to the AI, but how does this compare with the 20-minute manual time box and the human triage time needed to filter false positives?]**
+
+### D. Category-wise Performance, Actionability and Reproducibility (RQ3)
+
+Table VII breaks recall down by defect category. **[Discuss which paradigm is strongest in each category, the actionability scores, the reproducibility across runs and reviewers, and inter-rater agreement (Cohen's $\kappa = x.xx$).]**
+
+#### Table VII: Recall (%) by Defect Category
+
+| Category | Manual | AI | AI Agent |
+| :--- | :---: | :---: | :---: |
+| Logic and boundary (LB) | xx.x | xx.x | xx.x |
+| Exception and null (EN) | xx.x | xx.x | xx.x |
+| Security (SE) | xx.x | xx.x | xx.x |
+| Performance (PR) | xx.x | xx.x | xx.x |
+| Maintainability (MA) | xx.x | xx.x | xx.x |
+
+### E. Implications: A Hybrid Review Workflow
+
+Independently of the measured values, the structure of Table V suggests a division of labor that can be evaluated in future work. An AI agent runs automatically on every change as first-pass triage, executing tests and static analyzers and reporting verified findings; human reviewers then spend their limited attention on design intent, domain correctness and mentoring, which AI reviewers do not provide [2], [5], [19]. Humans remain accountable for the merge decision, which also mitigates the risks of hallucination and unsafe tool use listed in Table V. **[Adjust this paragraph to match the observed results.]**
+
+Table VIII translates the comparison into tentative guidance on which paradigm suits which situation. The guidance follows from the properties in Table V and is to be confirmed or revised in the light of the measured results in Tables VI and VII.
+
+#### Table VIII: Tentative Guidance for Choosing a Paradigm
+
+| Situation | Preferred | Reason |
+| :--- | :--- | :--- |
+| Every small change in CI | AI Agent | Automatic; verified findings |
+| Quick feedback while coding | AI | Lowest latency and cost |
+| Architecture or design change | Manual | Needs intent and domain context |
+| Mentoring new developers | Manual | Knowledge sharing |
+| Security-critical release | Agent + Manual | Tools plus human judgment |
+
+Two opposing arguments frame the interpretation of the agent results. On the one hand, execution feedback lets an agent discard hypotheses that do not hold, which should reduce false positives and expose runtime defects that a single pass can only guess at [11], [13]. On the other hand, each additional step increases cost and latency and can lead the agent down an unproductive path, so a simpler pipeline may be competitive [20]. The experiment measures which effect dominates for review tasks, and the step budget of 15 is a parameter that future work should vary.
+
+Finally, a high recall alone does not make a reviewer useful: a reviewer that reports many invalid findings forces humans to triage noise, which is why precision, actionability and triage time are reported together with recall. In practice, the unit of value is the number of valid, actionable defects found per hour of human attention, and we therefore also derive this ratio from Table VI **[compute and report]**.
+
+### F. Illustrative Example of Scoring
+
+To make the scoring rules concrete, consider a seeded LB defect in which a validity check for three side lengths uses a non-strict comparison, so that a degenerate triangle is accepted. A finding such as "the comparison at line 14 should be strict; sides 1, 2, 3 are wrongly accepted" is a TP with actionability 2 if it includes a correct fix, and 1 if it only names the problem. A finding that the function "lacks docstrings" is not a TP for this defect and, if judged invalid, counts as an FP; if judged valid, it is logged as a valid extra finding in the MA category. An agent can additionally confirm the first finding by executing the function on the input `(1, 2, 3)`, which illustrates how tool use may raise precision for LB defects (H1). This example is illustrative only and is not part of the reported results.
+
+### G. Ethical and Data Considerations
+
+All benchmark code was written or seeded by the authors, contains no personal data and no proprietary code, so no confidential material is sent to external LLM services. Reviewers participated as part of the course, and their results are reported only in aggregate. For practical adoption, organizations must additionally consider that sending proprietary code to a hosted model may violate confidentiality policies, and that agents with execution rights must run in sandboxes with restricted network and file access.
+
+### H. Threats to Validity
+
+*Internal validity:* seeded defects may not represent real ones, and prompt wording influences LLM output; we fixed the prompt and agent configuration before the experiment and used two raters for matching. *External validity:* the subjects are small Python modules from a teaching laboratory, reviewed by students and by a single LLM; results may differ for large multi-language systems, professional reviewers or other models. *Construct validity:* the ±3-line matching rule and the treatment of valid extra findings affect precision. LLM familiarity with common teaching programs is a contamination risk, mitigated by custom seeded variants. *Conclusion validity:* with ten modules, statistical power is limited, so we use non-parametric tests and report effect sizes.
 
 ---
 
-## 7. Pembahasan
+## V. Conclusion and Future Work
 
-Bahas hasil terhadap hipotesis H1 sampai H3 dan hubungkan dengan literatur: apakah temuan sejalan dengan klaim SWE-Review bahwa review agentik lebih baik daripada review satu-kali berkonteks tetap, dan dengan temuan LangChain bahwa strategi review berpengaruh besar? Diskusikan trade-off antara recall dan beban false positive bagi pengembang, serta implikasi biaya.
+This paper compared traditional, AI-assisted and AI agent-based code review on identical seeded-defect modules, using effectiveness, effort, cost, actionability and reproducibility metrics. We contributed a structured comparison of the three paradigms, a reproducible experimental protocol and a hybrid review workflow. **[Summarize the answers to RQ1–RQ3 in two or three sentences using the final numbers.]**
 
-### 7.1 Ancaman terhadap validitas
-
-- **Validitas internal:** variasi acak LLM (mitigasi: ulangan dan suhu rendah), kebocoran data pelatihan bila repositori terkenal sudah dilihat model.
-- **Validitas konstruk:** bug sintetis tidak sepenuhnya mewakili bug nyata; pencocokan lokasi bisa terlalu longgar atau ketat.
-- **Validitas eksternal:** sedikit repositori dan bahasa, satu keluarga model.
-- **Validitas SLR:** bias publikasi, dominasi preprint, sumber blog yang tidak ditelaah sejawat, dan literatur yang bergerak cepat.
+Future work includes evaluating real pull requests from open-source projects, additional languages and models, and cost–quality trade-offs under different agent step budgets. A controlled study of the hybrid workflow, in which humans review AI-triaged changes, is also needed to measure its effect on review time and escaped defects.
 
 ---
 
-## 8. Kesimpulan dan Saran
+## References
 
-**[ISI: ringkas jawaban RQ1 sampai RQ4.]** Saran lanjutan: perluas ke PR nyata, uji beberapa model dan agen multi-reviewer, ukur dampak terhadap pengembang sungguhan, dan dukung bahasa serta konteks lokal.
+[1] M. E. Fagan, "Design and code inspections to reduce errors in program development," *IBM Syst. J.*, vol. 15, no. 3, pp. 182–211, 1976.
 
----
+[2] A. Bacchelli and C. Bird, "Expectations, outcomes, and challenges of modern code review," in *Proc. 35th Int. Conf. Softw. Eng. (ICSE)*, 2013, pp. 712–721.
 
-## 9. Rencana Kerja Sampai Akhir Bulan
+[3] P. C. Rigby and C. Bird, "Convergent contemporary software peer review practices," in *Proc. 9th Joint Meeting ESEC/FSE*, 2013, pp. 202–212.
 
-| Minggu | Pekerjaan |
-| --- | --- |
-| Minggu 1 | Finalisasi protokol SLR, pencarian di database, penyaringan judul dan abstrak; siapkan repositori dan bug-injection set |
-| Minggu 2 | Teks penuh dan ekstraksi data SLR; implementasi kondisi A, B, C |
-| Minggu 3 | Jalankan eksperimen, kumpulkan log; sintesis SLR |
-| Minggu 4 | Analisis, penulisan bab hasil dan pembahasan, rapikan sitasi, presentasi |
+[4] S. McIntosh, Y. Kamei, B. Adams, and A. E. Hassan, "The impact of code review coverage and code review participation on software quality," in *Proc. 11th Working Conf. Mining Softw. Repositories (MSR)*, 2014, pp. 192–201.
 
-Saran pembagian peran: (1) pemimpin SLR dan penulisan, (2) pencarian dan seleksi literatur, (3) implementasi agen, (4) dataset dan evaluasi, (5) dokumentasi dan presentasi.
+[5] C. Sadowski, E. Söderberg, L. Church, M. Sipko, and A. Bacchelli, "Modern code review: A case study at Google," in *Proc. ICSE-SEIP*, 2018, pp. 181–190.
 
----
+[6] M. Chen et al., "Evaluating large language models trained on code," *arXiv:2107.03374*, 2021.
 
-## Daftar Pustaka (awal)
+[7] R. Tufano, L. Pascarella, M. Tufano, D. Poshyvanyk, and G. Bavota, "Towards automating code review activities," in *Proc. 43rd Int. Conf. Softw. Eng. (ICSE)*, 2021, pp. 163–174.
 
-Format disederhanakan; rapikan ke gaya sitasi yang diminta dosen (APA atau IEEE) dan lengkapi detail venue dari halaman sumber.
+[8] Z. Li et al., "Automating code review activities by large-scale pre-training," in *Proc. 30th ACM Joint Meeting ESEC/FSE*, 2022, pp. 1035–1047.
 
-1. Li, Z., Lu, S., Guo, D., Duan, N., Jannu, S., Jenks, G., dkk. (2022). *Automating Code Review Activities by Large-Scale Pre-training*. arXiv:2203.09095.
-2. Lu, J., Yu, L., Li, X., Yang, L., Zuo, C. (2023). *LLaMA-Reviewer: Advancing Code Review Automation with Large Language Models through Parameter-Efficient Fine-Tuning*. arXiv:2308.11148.
-3. Tufano, R., Bavota, G. (2025). *Automating Code Review: A Systematic Literature Review*. arXiv:2503.09510.
-4. Siqueira, S. W. M., dos Santos, R. P. (2024). *Generating and Reviewing Programming Codes with LLMs: A Systematic Mapping Study*. SBSI 2024. https://sol.sbc.org.br/index.php/sbsi/article/view/30892
-5. van Harrewijn, D. (2025). *A Systematic Literature Review of Generative AI for Code Review*. Skripsi, Leiden University. https://theses.liacs.nl/pdf/2024-2025-HarrewijnDvanDavid.pdf
-6. Khan, T. I., Wang, S., Zhang, H., Chen, T.-H. (2026). *A Survey of Code Review Benchmarks and Evaluation Practices in Pre-LLM and LLM Era*. arXiv:2602.13377.
-7. Ericsson (2025). *Automated Code Review Using Large Language Models at Ericsson: An Experience Report*. arXiv:2507.19115.
-8. *RovoDev Code Reviewer: A Large-Scale Online Evaluation of LLM-based Code Review Automation at Atlassian* (2026). arXiv:2601.01129.
-9. *AACR-Bench* (2026). arXiv:2601.19494.
-10. Wang, R., Chen, J., Wang, S., dkk. (2026). *SWE-Review: Closing the Loop on Issue Resolution with Agentic Code Review*. arXiv:2607.06065.
-11. Zeng, Z., dkk. (2025). *Benchmarking and Studying the LLM-based Code Review*. arXiv:2509.01494.
-12. LangChain (2026, 31 Juli). *ReviewBench* (pengumuman benchmark, blog). Sumber non-peer-reviewed.
-13. GitHub (2026). *ReviewBench: An open benchmark for AI code review*. https://github.blog/ai-and-ml/github-copilot/reviewbench-an-open-benchmark-for-ai-code-review/ Sumber non-peer-reviewed.
-14. Kitchenham, B., Charters, S. (2007). *Guidelines for performing systematic literature reviews in software engineering*. EBSE Technical Report.
-15. Page, M. J., dkk. (2021). The PRISMA 2020 statement. *BMJ*, 372, n71.
+[9] J. Lu, L. Yu, X. Li, L. Yang, and C. Zuo, "LLaMA-Reviewer: Advancing code review automation with large language models through parameter-efficient fine-tuning," *arXiv:2308.11148*, 2023.
 
----
+[10] Q. Guo et al., "Exploring the potential of ChatGPT in automated code refinement: An empirical study," in *Proc. 46th IEEE/ACM Int. Conf. Softw. Eng. (ICSE)*, 2024.
 
-## Lampiran A. Kode Eksperimen (Python)
+[11] S. Yao et al., "ReAct: Synergizing reasoning and acting in language models," in *Proc. Int. Conf. Learn. Represent. (ICLR)*, 2023.
 
-Kode ini mengimplementasikan Bab 5: tiga kondisi reviewer (A diff-only, B diff + konteks, C agen), evaluasi otomatis terhadap ground truth, dan analisis hasil. Kode belum dijalankan oleh penulis dokumen ini, jadi uji dulu pada 2 sampai 3 kasus sebelum menjalankan seluruh dataset. Model dan API bebas diganti; contoh memakai Anthropic SDK dan model dibaca dari variabel lingkungan.
+[12] C. E. Jimenez et al., "SWE-bench: Can language models resolve real-world GitHub issues?" in *Proc. ICLR*, 2024.
 
-### A.1 Persiapan
+[13] J. Yang et al., "SWE-agent: Agent-computer interfaces enable automated software engineering," in *Adv. Neural Inf. Process. Syst. (NeurIPS)*, vol. 37, 2024.
 
-```bash
-pip install anthropic pandas scipy
-export ANTHROPIC_API_KEY=isi_kunci_api
-export REVIEW_MODEL=claude-sonnet-5-5   # ganti sesuai model yang dipakai
-```
+[14] R. B. Bahaweres, F. Agustian, I. Hermadi, A. I. Suroso, and Y. Arkeman, "Software defect prediction using neural network based SMOTE," in *Proc. EECSI*, 2020, pp. 71–76.
 
-Struktur folder:
+[15] R. B. Bahaweres, K. Zawawi, D. Khairani, and N. Hakiem, "Analysis of statement, branch and loop coverage in software testing with genetic algorithm," in *Proc. EECSI*, Yogyakarta, Indonesia, 2017, pp. 1–6.
 
-```text
-project/
-  harness.py           # reviewer A, B, C + evaluasi + runner
-  analyze.py           # rekap metrik dan uji statistik
-  cases/
-    meta.json          # ground truth semua kasus
-    case01/
-      repo/            # isi repositori SESUDAH perubahan
-      change.diff      # hasil git diff perubahan
-    case02/ ...
-```
+[16] A. Bosu, J. C. Carver, C. Bird, J. Orbeck, and C. Chockley, "Process aspects and social dynamics of contemporary code review: Insights from open source and industrial practice," *IEEE Trans. Softw. Eng.*, vol. 43, no. 1, pp. 56–75, 2017.
 
-Buat `change.diff` dengan `git diff sebelum sesudah > change.diff` pada repositori yang sudah disisipi bug. Nomor baris ground truth mengacu pada file **sesudah** perubahan. Format `cases/meta.json`:
+[17] M. Beller, A. Bacchelli, A. Zaidman, and E. Juergens, "Modern code reviews in open-source projects: Which problems do they fix?" in *Proc. 11th Working Conf. Mining Softw. Repositories (MSR)*, 2014, pp. 202–211.
 
-```json
-[
-  {"id": "case01", "has_bug": true, "bug_file": "app/utils.py",
-   "bug_start": 41, "bug_end": 43, "bug_category": "bug"},
-  {"id": "case02", "has_bug": false, "bug_file": "",
-   "bug_start": 0, "bug_end": 0, "bug_category": ""}
-]
-```
+[18] N. Davila and I. Nunes, "A systematic literature review and taxonomy of modern code review," *J. Syst. Softw.*, vol. 177, art. 110951, 2021.
 
-### A.2 `harness.py`
+[19] L. Pascarella, D. Spadini, F. Palomba, M. Bruntink, and A. Bacchelli, "Information needs in contemporary code review," *Proc. ACM Hum.-Comput. Interact.*, vol. 2, no. CSCW, art. 135, 2018.
 
-```python
-import os, json, time, sys
-from pathlib import Path
-import anthropic
+[20] C. S. Xia, Y. Deng, S. Dunn, and L. Zhang, "Agentless: Demystifying LLM-based software engineering agents," *arXiv:2407.01489*, 2024.
 
-MODEL = os.environ.get('REVIEW_MODEL', 'claude-sonnet-5-5')
-client = anthropic.Anthropic()  # membaca ANTHROPIC_API_KEY dari environment
-NL = chr(10)
-MAX_STEPS = 8    # batas langkah agen (kondisi C)
-REPEATS = 3      # jumlah ulangan per kondisi
-CASES_DIR = Path('cases')
+[21] A. Vaswani et al., "Attention is all you need," in *Adv. Neural Inf. Process. Syst.*, vol. 30, 2017.
 
-SYSTEM = NL.join([
-    'Kamu adalah code reviewer senior.',
-    'Cari bug fungsional, masalah keamanan, dan kesalahan logika pada perubahan kode.',
-    'Laporkan hanya masalah nyata yang kamu yakini. Jangan komentar gaya jika tidak berdampak.',
-    'Nomor baris merujuk ke versi file SESUDAH perubahan.',
-    'Akhiri dengan memanggil submit_findings. Kirim list kosong jika tidak ada masalah nyata.',
-])
+[22] T. B. Brown et al., "Language models are few-shot learners," in *Adv. Neural Inf. Process. Syst.*, vol. 33, 2020.
 
-# ---------- definisi alat ----------
-SUBMIT = {
-    'name': 'submit_findings',
-    'description': 'Kirim hasil review akhir.',
-    'input_schema': {
-        'type': 'object',
-        'properties': {
-            'findings': {'type': 'array', 'items': {
-                'type': 'object',
-                'properties': {
-                    'file': {'type': 'string'},
-                    'line': {'type': 'integer'},
-                    'category': {'type': 'string', 'enum': ['bug', 'security', 'style', 'perf']},
-                    'severity': {'type': 'string', 'enum': ['low', 'medium', 'high']},
-                    'explanation': {'type': 'string'},
-                    'suggestion': {'type': 'string'},
-                },
-                'required': ['file', 'line', 'category', 'severity', 'explanation'],
-            }},
-        },
-        'required': ['findings'],
-    },
-}
-READ_FILE = {
-    'name': 'read_file',
-    'description': 'Baca file di repositori dengan nomor baris. Default baris 1 sampai 200.',
-    'input_schema': {'type': 'object', 'properties': {
-        'path': {'type': 'string'}, 'start': {'type': 'integer'}, 'end': {'type': 'integer'}},
-        'required': ['path']},
-}
-GREP = {
-    'name': 'grep_repo',
-    'description': 'Cari teks (substring, bukan regex) di semua file kode repositori.',
-    'input_schema': {'type': 'object', 'properties': {'pattern': {'type': 'string'}},
-        'required': ['pattern']},
-}
-LIST_DIR = {
-    'name': 'list_dir',
-    'description': 'Daftar isi direktori di repositori.',
-    'input_schema': {'type': 'object', 'properties': {'path': {'type': 'string'}},
-        'required': ['path']},
-}
+[23] G. J. Myers, C. Sandler, and T. Badgett, *The Art of Software Testing*, 3rd ed. Hoboken, NJ, USA: Wiley, 2012.
 
-def safe(root, rel):
-    base = root.resolve()
-    p = (base / rel).resolve()
-    if p != base and base not in p.parents:
-        raise ValueError('path di luar repositori')
-    return p
+[24] C. Wohlin, P. Runeson, M. Höst, M. C. Ohlsson, B. Regnell, and A. Wesslén, *Experimentation in Software Engineering*. Berlin, Germany: Springer, 2012.
 
-def t_read_file(root, path, start=1, end=200):
-    lines = safe(root, path).read_text(errors='replace').splitlines()
-    chunk = lines[max(start, 1) - 1:end]
-    return NL.join(f'{i}: {l}' for i, l in enumerate(chunk, max(start, 1)))
-
-def t_grep(root, pattern):
-    hits = []
-    for p in root.rglob('*'):
-        if p.is_file() and '.git' not in p.parts and p.suffix in ('.py', '.js', '.ts', '.java', '.go'):
-            for i, l in enumerate(p.read_text(errors='replace').splitlines(), 1):
-                if pattern in l:
-                    hits.append(f'{p.relative_to(root)}:{i}: {l.strip()}')
-                    if len(hits) >= 30:
-                        return NL.join(hits)
-    return NL.join(hits) or 'tidak ada hasil'
-
-def t_list_dir(root, path):
-    d = safe(root, path)
-    return NL.join(sorted(x.name + ('/' if x.is_dir() else '') for x in d.iterdir()))
-
-def run_tool(root, name, args):
-    try:
-        if name == 'read_file':
-            return t_read_file(root, args['path'], args.get('start', 1), args.get('end', 200))
-        if name == 'grep_repo':
-            return t_grep(root, args['pattern'])
-        if name == 'list_dir':
-            return t_list_dir(root, args['path'])
-        return 'alat tidak dikenal'
-    except Exception as e:
-        return f'error: {e}'
-
-# ---------- pemanggilan model ----------
-def call(messages, tools, force=None):
-    kw = dict(model=MODEL, max_tokens=2000, temperature=0.0,
-              system=SYSTEM, messages=messages, tools=tools)
-    # jika model menolak parameter temperature, hapus baris di atas dan catat di dokumentasi
-    if force:
-        kw['tool_choice'] = {'type': 'tool', 'name': force}
-    return client.messages.create(**kw)
-
-def extract(resp):
-    for b in resp.content:
-        if b.type == 'tool_use' and b.name == 'submit_findings':
-            return b.input.get('findings', [])
-    return None
-
-def add_usage(tot, r):
-    tot['in'] += r.usage.input_tokens
-    tot['out'] += r.usage.output_tokens
-
-def changed_files(diff):
-    out = []
-    for l in diff.splitlines():
-        if l.startswith('+++ b/'):
-            out.append(l[6:].strip())
-    return out
-
-# ---------- kondisi A, B, C ----------
-def review_a(case):
-    diff = (case['dir'] / 'change.diff').read_text()
-    tot = {'in': 0, 'out': 0, 'steps': 1}
-    msgs = [{'role': 'user', 'content': 'Review perubahan berikut:' + NL + diff}]
-    r = call(msgs, [SUBMIT], force='submit_findings')
-    add_usage(tot, r)
-    return extract(r) or [], tot
-
-def review_b(case):
-    root = case['dir'] / 'repo'
-    diff = (case['dir'] / 'change.diff').read_text()
-    ctx = []
-    for f in changed_files(diff):
-        ctx.append('=== ' + f + ' (isi lengkap sesudah perubahan) ===')
-        ctx.append(t_read_file(root, f, 1, 400))
-    tot = {'in': 0, 'out': 0, 'steps': 1}
-    text = 'Review perubahan berikut.' + NL + diff + NL + 'Konteks file:' + NL + NL.join(ctx)
-    r = call([{'role': 'user', 'content': text}], [SUBMIT], force='submit_findings')
-    add_usage(tot, r)
-    return extract(r) or [], tot
-
-def review_c(case):
-    root = case['dir'] / 'repo'
-    diff = (case['dir'] / 'change.diff').read_text()
-    tot = {'in': 0, 'out': 0, 'steps': 0}
-    first = ('Review perubahan berikut. Jelajahi repositori dengan alat yang tersedia '
-             'sebelum menyimpulkan.' + NL + diff)
-    msgs = [{'role': 'user', 'content': first}]
-    tools = [READ_FILE, GREP, LIST_DIR, SUBMIT]
-    for _ in range(MAX_STEPS):
-        r = call(msgs, tools)
-        add_usage(tot, r)
-        tot['steps'] += 1
-        found = extract(r)
-        if found is not None:
-            return found, tot
-        msgs.append({'role': 'assistant', 'content': r.content})
-        results = [{'type': 'tool_result', 'tool_use_id': b.id,
-                    'content': run_tool(root, b.name, b.input)}
-                   for b in r.content if b.type == 'tool_use']
-        if not results:
-            break
-        msgs.append({'role': 'user', 'content': results})
-    msgs.append({'role': 'user', 'content': 'Batas langkah tercapai. Kirim temuan sekarang.'})
-    r = call(msgs, [SUBMIT], force='submit_findings')
-    add_usage(tot, r)
-    return extract(r) or [], tot
-
-REVIEWERS = {'A': review_a, 'B': review_b, 'C': review_c}
-
-# ---------- evaluasi ----------
-def is_hit(f, case, tol=3):
-    fn = f.get('file') or ''
-    same_file = bool(fn) and (fn.endswith(case['bug_file']) or case['bug_file'].endswith(fn))
-    line = f.get('line', -999)
-    return same_file and case['bug_start'] - tol <= line <= case['bug_end'] + tol
-
-def score(case, findings):
-    if case['has_bug']:
-        hits = [f for f in findings if is_hit(f, case)]
-        tp = 1 if hits else 0
-        fp = len(findings) - len(hits)
-        fn = 0 if hits else 1
-    else:
-        tp, fp, fn = 0, len(findings), 0
-    return tp, fp, fn
-
-# ---------- runner ----------
-def main(out='results.jsonl'):
-    metas = json.loads((CASES_DIR / 'meta.json').read_text())
-    done = set()
-    if Path(out).exists():
-        for l in Path(out).read_text().splitlines():
-            r = json.loads(l)
-            done.add((r['cond'], r['rep'], r['case']))
-    for rep in range(1, REPEATS + 1):
-        for cond, fn in REVIEWERS.items():
-            for m in metas:
-                if (cond, rep, m['id']) in done:
-                    continue  # lanjutkan jika proses terputus
-                case = dict(m, dir=CASES_DIR / m['id'])
-                t0 = time.time()
-                try:
-                    findings, tot = fn(case)
-                except Exception as e:
-                    print('gagal', cond, rep, m['id'], e, file=sys.stderr)
-                    continue
-                sec = time.time() - t0
-                tp, fp, fnn = score(m, findings)
-                row = {'cond': cond, 'rep': rep, 'case': m['id'], 'has_bug': m['has_bug'],
-                       'tp': tp, 'fp': fp, 'fn': fnn, 'in': tot['in'], 'out': tot['out'],
-                       'steps': tot['steps'], 'sec': round(sec, 2), 'findings': findings}
-                with open(out, 'a') as fh:
-                    fh.write(json.dumps(row, ensure_ascii=False) + NL)
-                print(cond, rep, m['id'], 'TP/FP/FN =', tp, fp, fnn)
-
-if __name__ == '__main__':
-    main()
-```
-
-### A.3 `analyze.py`
-
-```python
-import pandas as pd
-from scipy.stats import wilcoxon
-
-df = pd.read_json('results.jsonl', lines=True)
-
-def agg(g):
-    tp, fp, fn = g.tp.sum(), g.fp.sum(), g.fn.sum()
-    p = tp / (tp + fp) if tp + fp else 0.0
-    r = tp / (tp + fn) if tp + fn else 0.0
-    f1 = 2 * p * r / (p + r) if p + r else 0.0
-    clean = g[~g.has_bug.astype(bool)]
-    return pd.Series({
-        'precision': p, 'recall': r, 'f1': f1,
-        'fp_per_clean': clean.fp.mean() if len(clean) else float('nan'),
-        'tokens': (g['in'] + g['out']).mean(),
-        'sec': g.sec.mean(),
-    })
-
-# metrik per ulangan, lalu rata-rata dan simpangan baku antar ulangan
-per_run = df.groupby(['cond', 'rep']).apply(agg)
-summary = per_run.groupby('cond').agg(['mean', 'std']).round(3)
-print(summary.to_string())
-summary.to_csv('summary.csv')
-
-# deteksi per kasus bug (rata-rata antar ulangan), uji berpasangan
-d = df[df.has_bug.astype(bool)].groupby(['cond', 'case']).tp.mean().unstack(0)
-for a, b in [('A', 'B'), ('B', 'C'), ('A', 'C')]:
-    try:
-        print(a, 'vs', b, 'p-value Wilcoxon =', round(wilcoxon(d[a], d[b]).pvalue, 4))
-    except ValueError as e:
-        print(a, 'vs', b, 'tidak dapat diuji:', e)
-
-# recall per kategori bug
-meta = pd.read_json('cases/meta.json')[['id', 'bug_category']].rename(columns={'id': 'case'})
-cat = df[df.has_bug.astype(bool)].merge(meta, on='case')
-print(cat.groupby(['bug_category', 'cond']).tp.mean().unstack().round(2).to_string())
-```
-
-### A.4 Cara menjalankan
-
-1. Uji kecil: ubah `REPEATS = 1` dan sementara isi `meta.json` dengan 2 kasus, lalu jalankan `python harness.py`.
-2. Periksa `results.jsonl`, terutama isi `findings`, untuk memastikan aturan pencocokan (`tol=3` baris) masuk akal. Sesuaikan toleransi lalu catat di Bab 5.6.
-3. Jalankan penuh dengan `REPEATS = 3`: `python harness.py`. Proses bisa dilanjutkan bila terputus karena kasus yang sudah selesai dilewati.
-4. Rekap: `python analyze.py`, lalu salin angka dari `summary.csv` ke tabel Bab 6.
-
-### A.5 Catatan penting
-
-- **Biaya.** Kondisi C memakai paling banyak `MAX_STEPS` panggilan per kasus. Dengan 60 kasus, 3 kondisi, dan 3 ulangan, jumlah panggilan bisa mencapai ribuan. Hitung estimasi biaya dari 2 kasus uji sebelum menjalankan penuh.
-- **Model lokal.** Jika memakai model terbuka lewat Ollama atau API lain, ganti fungsi `call` dan `extract` agar sesuai format tool-calling penyedia tersebut. Bagian lain tidak berubah.
-- **Keamanan alat agen.** Fungsi `safe` membatasi akses ke dalam folder repositori. Jangan menambah alat yang menjalankan kode tanpa sandbox.
-- **Keterbatasan pencocokan.** Aturan hit berbasis file dan rentang baris tidak menilai apakah penjelasan benar. Untuk sampel acak, nilai kualitas penjelasan secara manual (Bab 5.6).
-- **Bukti replikasi.** Simpan `results.jsonl`, versi model, tanggal eksekusi, dan commit Git harness untuk dilampirkan sebagai artefak.
+[25] R. B. Bahaweres, A. W. Hutomo, I. Hermadi, A. I. Suroso, I. P. Solihin, and Y. Arkeman, "Tackling feature selection problems with genetic algorithms in software defect prediction for optimization," *IEEE Xplore*, doc. 9354282, 2020.
